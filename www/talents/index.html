@@ -926,10 +926,19 @@ const INPUT_NAMES =
 	strength: "strength"
 };
 
-// Ability modifiers the current build has: the ones given by the current rank of each talent
+// Ability modifiers the current build has: the ones given by the current rank of each talent and by the hybrid's passive auras
 function GetActiveAbilityModifiers()
 {
 	let active = new Set();
+	let hybrid = g_hybridTree ? g_class.hybrid_talent_trees.find(h => h.talent_tree === g_hybridTree) : null;
+	if(hybrid)
+	{
+		for(let aura of (hybrid.passive_auras || {})[g_replacedTree] || [])
+		{
+			for(let modifier of aura.ability_modifiers || [])
+				active.add(modifier);
+		}
+	}
 	for(let tree of GetCurrentTrees())
 	{
 		for(let name of GetTreeTalentNames(tree))
@@ -1062,7 +1071,23 @@ function GetFormula(aRank, aKind, aActiveModifiers)
 	return { text: text, spread: [...spreads].join(" "), damageType: damageType && damageType !== "physical" ? damageType : null };
 }
 
-// Description paragraph with $damage$ and $heal$ replaced by formulas
+// $aura:<stat>$: the stat modifier of the first active aura with that stat, like the game's tooltip ("100%")
+function GetAuraStat(aRank, aStat, aActiveModifiers)
+{
+	let aura = ((aRank.formulas || {}).auras || []).find(effect => IsEffectActive(effect, aActiveModifiers) && effect.stats[aStat]);
+	if(!aura)
+		return null;
+
+	let modifier = aura.stats[aStat];
+	let parts = [];
+	if(modifier.add)
+		parts.push(FormatNumber(modifier.add));
+	if(modifier.add_percent)
+		parts.push(FormatNumber(modifier.add_percent) + "%");
+	return parts.length > 0 ? parts.join(" and ") : "0";
+}
+
+// Description paragraph with $damage$, $heal$ and $aura:<stat>$ replaced
 function CreateDescription(aRank)
 {
 	let p = CreateElement("p");
@@ -1075,6 +1100,13 @@ function CreateDescription(aRank)
 		if(i % 2 === 0)
 		{
 			p.appendChild(document.createTextNode(part));
+			return;
+		}
+
+		if(part.startsWith("aura:"))
+		{
+			let value = GetAuraStat(aRank, part.substring(5), activeModifiers);
+			p.appendChild(value !== null ? CreateElement("span", "formula", value) : document.createTextNode("?"));
 			return;
 		}
 
